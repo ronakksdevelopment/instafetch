@@ -160,7 +160,7 @@ main{padding-bottom:100px}
 const $=s=>document.querySelector(s);
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='instafetch:v1';
-const DEF={profiles:['instagram','natgeo','nasa'],active:'instagram',history:[],settings:{theme:'light',autoplay:false,loop:false,proxy:'auto',custom:'',prefix:'instafetch'}};
+const DEF={profiles:[],active:'',history:[],settings:{theme:'light',autoplay:false,loop:false,proxy:'auto',custom:'https://instafetch-proxy.ronakksdevelopment.workers.dev',prefix:'instafetch'}};
 let S;try{const o=JSON.parse(localStorage[KEY]);S={...DEF,...o,settings:{...DEF.settings,...o.settings}}}catch{S=JSON.parse(JSON.stringify(DEF))}
 const save=()=>{try{localStorage[KEY]=JSON.stringify(S)}catch{}};
 const P={},st={view:'fetch',cur:null,idx:0,val:''};
@@ -169,10 +169,11 @@ const IG='https://www.instagram.com/';
 /* network */
 const PX={corsproxy:u=>'https://corsproxy.io/?url='+encodeURIComponent(u),allorigins:u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),codetabs:u=>'https://api.codetabs.com/v1/proxy?quest='+u};
 PX.thingproxy=u=>'https://thingproxy.freeboard.io/fetch/'+u;
-const pxs=()=>{const c=(S.settings.custom||'').trim();const l=S.settings.proxy==='auto'?Object.values(PX):[PX[S.settings.proxy]||PX.corsproxy];return c?[u=>c+encodeURIComponent(u),...l]:l};
-async function get(url,blob){
+const base=()=>(S.settings.custom||DEF.settings.custom).trim().split('?')[0].replace(/\/+$/,'');
+const pxs=bot=>{const c=base()+'/?url=';if(bot)return[u=>c.replace('?url=','?bot=1&url=')+encodeURIComponent(u)];const l=S.settings.proxy==='auto'?Object.values(PX):[PX[S.settings.proxy]||PX.corsproxy];return c?[u=>c+encodeURIComponent(u),...l]:l};
+async function get(url,blob,bot){
   let last;
-  for(const p of pxs()){
+  for(const p of pxs(bot)){
     try{
       const c=new AbortController(),t=setTimeout(()=>c.abort(),12000);
       const r=await fetch(p(url),{signal:c.signal});clearTimeout(t);
@@ -224,6 +225,12 @@ function extractProfile(html){
   return{posts,name:(t.match(/"full_name":"([^"]*)"/)||[])[1],pic:(t.match(/"profile_pic_url(?:_hd)?":"([^"]+)"/)||[])[1]};
 }
 
+function extractOG(html){
+  const t=html.replace(/&amp;/g,'&'),m=k=>(t.match(new RegExp('<meta[^>]+property="og:'+k+'"[^>]+content="([^"]*)"'))||t.match(new RegExp('<meta[^>]+content="([^"]*)"[^>]+property="og:'+k+'"'))||[])[1];
+  const v=m('video')||m('video:secure_url'),i=m('image'),d=(m('title')||'').match(/^(.*?) on Instagram/);
+  const items=v?[{video:v,thumb:i}]:i?[{img:i,thumb:i}]:[];
+  return{items,user:d?d[1]:'',caption:(m('description')||'').replace(/&#039;/g,"'").replace(/&quot;/g,'"')};
+}
 /* helpers */
 function toast(m,ic='circle-check'){
   const d=document.createElement('div');d.className='toast';d.innerHTML=`<i class="fa-solid fa-${ic}"></i>${E(m)}`;
@@ -231,6 +238,7 @@ function toast(m,ic='circle-check'){
 }
 const copy=async t=>{try{await navigator.clipboard.writeText(t);toast('Copied')}catch{toast('Copy blocked by browser','triangle-exclamation')}};
 async function dl(url,name,btn){
+  if(/(cdninstagram|fbcdn)\./.test(url)){const a=document.createElement('a');a.href=base()+'/?dl='+encodeURIComponent(url)+'&name='+encodeURIComponent(name);a.download=name;document.body.append(a);a.click();a.remove();toast('Download started','download');return true}
   const old=btn&&btn.innerHTML;if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span>Saving'}
   let blob;
   try{const r=await fetch(url,{referrerPolicy:'no-referrer'});if(!r.ok)throw 0;blob=await r.blob()}
@@ -240,7 +248,7 @@ async function dl(url,name,btn){
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('Download started','download');return true;
   }
-  window.open(url,'_blank','noopener');toast('Direct save blocked. File opened in a new tab, save it from there.','triangle-exclamation');return false;
+  window.open(url+(/(cdninstagram|fbcdn)/.test(url)?(url.includes('?')?'&':'?')+'dl=1':''),'_blank','noopener');toast('Direct save blocked. File opened in a new tab, save it from there.','triangle-exclamation');return false;
 }
 const fname=(it,c,u)=>`${S.settings.prefix||'instafetch'}_${u||'media'}_${c||Date.now()}.${it.video?'mp4':(/\.(png|webp)/i.test(it.img)?RegExp.$1:'jpg')}`;
 const ago=t=>{const s=(Date.now()-t)/1e3;return s<60?'Just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':new Date(t).toLocaleDateString()};
@@ -253,6 +261,26 @@ function lightbox(it){
   m.innerHTML=`<button class="btn d s"><i class="fa-solid fa-xmark"></i>Close</button>${it.video?`<video src="${E(it.video)}" controls autoplay playsinline></video>`:`<img src="${E(it.img)}" alt="">`}`;
   m.onclick=e=>{if(e.target===m||e.target.closest('button'))m.remove()};
   document.body.append(m);
+}
+
+
+async function bmRun(A){try{const m=location.pathname.match(/\/(?:p|reel|reels|tv)\/([\w-]+)/);if(!m){alert('InstaFetch: open a post or reel first');return;}const h=await(await fetch('/p/'+m[1]+'/embed/captioned/',{credentials:'include'})).text();const t=h.replace(/\\"/g,'"').replace(/\\\//g,'/').replace(/\\u0026/g,'&').replace(/&amp;/g,'&');const a=k=>[...new Set([...t.matchAll(new RegExp('"'+k+'":"([^"]+)"','g'))].map(x=>x[1]))];const o={c:m[1],v:a('video_url'),i:a('display_url'),u:(t.match(/"username":"([^"]+)"/)||[])[1]||''};if(!o.v.length&&!o.i.length){alert('InstaFetch: no public media found');return;}location.href=A+'#m='+encodeURIComponent(JSON.stringify(o));}catch(e){alert('InstaFetch failed: '+e.message);}}
+function bm(){return 'javascript:('+bmRun.toString()+')('+JSON.stringify(location.origin+location.pathname)+')'}
+const bmCard=()=>`<div class="card" style="padding:16px;margin-top:14px"><b><i class="fa-solid fa-bookmark" style="color:var(--ac)"></i> Bookmarklet: most reliable method</b><p class="cap" style="margin:6px 0 12px;max-height:none">Drag the button to your bookmarks bar. Open a public post or reel on instagram.com, click the bookmark, and InstaFetch opens with the files ready. It runs in your own browser, so no proxy is needed. Works in Chrome, Edge and Brave on desktop.</p><div class="acts"><a class="btn p" href="${E(bm())}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar','bookmark')"><i class="fa-solid fa-grip"></i>InstaFetch grab</a><button class="btn" onclick="copy(bm())"><i class="fa-solid fa-copy"></i>Copy code</button></div></div>`;
+const embedCard=c=>`<div class="h2">Instagram's own player</div><div class="card" style="max-width:440px"><iframe src="https://www.instagram.com/p/${E(c)}/embed/captioned/" title="Instagram preview" loading="lazy" allowfullscreen style="width:100%;height:580px;border:0;background:#fff"></iframe></div>`;
+function loadHash(){
+  const m=location.hash.match(/^#m=(.+)/);if(!m)return;
+  try{
+    const d=JSON.parse(decodeURIComponent(m[1])),I=d.i||[],V=d.v||[];
+    const items=V.length?V.map((v,i)=>({video:v,thumb:I[i]||I[0]})):I.map(i=>({img:i,thumb:i}));
+    if(!items.length)return;
+    const r={items,user:d.u||'',caption:'',code:d.c,url:IG+'p/'+d.c+'/',kind:V.length?'Reel or video':'Post'};
+    history.replaceState(null,'',location.pathname);
+    st.cur=r;st.idx=0;st.val=r.url;
+    S.history=S.history.filter(h=>h.input!==r.url).slice(0,29);
+    S.history.unshift({input:r.url,kind:r.kind,title:r.user?'@'+r.user:r.code,thumb:items[0].thumb||'',t:Date.now()});save();
+    setView('fetch');toast('Loaded from bookmarklet','bookmark');
+  }catch{toast('Bookmarklet data was invalid','triangle-exclamation')}
 }
 
 /* views */
@@ -288,11 +316,11 @@ function vFetch(){
   if(S.history.length)$('#rec').innerHTML=S.history.slice(0,4).map(rowH).join('');bindRows();
   if(st.cur)showCur();
 }
-const intro=()=>`<div class="how"><div><i class="fa-solid fa-link"></i><b>Paste a link</b><span>Posts, reels and carousels open as a preview you can play.</span></div><div><i class="fa-solid fa-user"></i><b>Add a profile</b><span>Save usernames and browse their public posts.</span></div><div><i class="fa-solid fa-download"></i><b>Download</b><span>Save photos, videos and avatars to your device.</span></div></div>`;
+const intro=()=>bmCard()+`<div class="how" style="margin-top:14px"><div><i class="fa-solid fa-link"></i><b>Paste a link</b><span>Posts, reels and carousels open as a preview you can play.</span></div><div><i class="fa-solid fa-user"></i><b>Add a profile</b><span>Save usernames and browse their public posts.</span></div><div><i class="fa-solid fa-download"></i><b>Download</b><span>Save photos, videos and avatars to your device.</span></div></div>`;
 const rowH=(h,i)=>`<div class="row"><span class="th">${h.thumb?`<img src="${E(h.thumb)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span><div class="m"><b>${E(h.title)}</b><small>${E(h.kind)} - ${ago(h.t)}</small></div><button class="btn s" data-re="${E(h.input)}" title="Fetch again"><i class="fa-solid fa-rotate-right"></i></button></div>`;
 function bindRows(){document.querySelectorAll('[data-re]').forEach(b=>b.onclick=()=>{st.view='fetch';st.cur=null;st.val=b.dataset.re;setView('fetch');run(st.val)})}
 
-const restricted=(u,what)=>empty('lock','Instagram blocked this request',what+' This usually means the content is private, expired, needs login, or the free proxy was refused. Free proxies are often blocked by Instagram. Add your own proxy in Settings for the best result.',openIG(u)+`<button class="btn s" id="retry"><i class="fa-solid fa-rotate-right"></i>Try again</button>`,'er');
+const restricted=(u,what)=>empty('lock','Instagram blocked this request',what+' This usually means the content is private, expired, needs login, or the free proxy was refused. Check that your Worker has the latest code (worker.js), or use the bookmarklet below on desktop.',openIG(u)+`<button class="btn s" id="retry"><i class="fa-solid fa-rotate-right"></i>Try again</button>`,'er');
 
 async function run(v){
   const out=$('#out');if(!out){st.val=v;return setView('fetch'),run(v)}
@@ -308,9 +336,11 @@ async function run(v){
       r={user:'',caption:'',items:[vid?{video:p.url}:{img:p.url,thumb:p.url}],url:p.url,kind:'Direct media'};
     }else{
       let d;
-      for(const path of [`${IG}p/${p.c}/embed/captioned/`,`${IG}p/${p.c}/embed/`]){
+      try{const rr=await fetch(base()+'/?post='+encodeURIComponent(p.c));if(rr.ok)d=await rr.json()}catch{}
+      if(!d||!d.items||!d.items.length)for(const path of [`${IG}p/${p.c}/embed/captioned/`,`${IG}p/${p.c}/embed/`]){
         try{d=extract(await get(path));if(d.items.length)break}catch{}
       }
+      if(!d||!d.items.length){try{d=extractOG(await get(`${IG}p/${p.c}/`,false,true))}catch{}}
       if(!d||!d.items.length)throw new Error('empty');
       r={...d,code:p.c,url:`${IG}${p.k==='reel'||p.k==='reels'?'reel':'p'}/${p.c}/`,kind:p.k==='p'?'Post':'Reel'};
     }
@@ -318,7 +348,7 @@ async function run(v){
     S.history=S.history.filter(h=>h.input!==r.url).slice(0,29);
     S.history.unshift({input:r.url,kind:r.kind,title:r.user?'@'+r.user:(r.code||'Media'),thumb:r.items[0].thumb||'',t:Date.now()});save();
   }catch(e){
-    st.cur=null;out.innerHTML=restricted(p.t==='direct'?p.url:IG+(p.c?'p/'+p.c+'/':''),'No public media came back.');
+    st.cur=null;out.innerHTML=restricted(p.t==='direct'?p.url:IG+(p.c?'p/'+p.c+'/':''),'No public media came back.')+bmCard()+(p.c?embedCard(p.c):'');
     const b=$('#retry');if(b)b.onclick=()=>run(v);
   }
 }
@@ -382,7 +412,7 @@ function vProfiles(){
   $('#view').innerHTML=`<h1>Profiles</h1><p class="sub">Save public accounts and browse what they share.</p>
   <div class="pg"><div>
     <div class="bar" style="margin-bottom:12px"><input id="np" type="text" placeholder="Add @username" autocapitalize="off" spellcheck="false" aria-label="Add username"><button class="btn p s" id="add"><i class="fa-solid fa-plus"></i>Add</button></div>
-    <div class="pl">${S.profiles.length?S.profiles.map(x=>`<div class="pi ${x===u?'on':''}"><button class="nm" data-s="${E(x)}">${av(x)}@${E(x)}</button><button class="x" data-r="${E(x)}" aria-label="Remove ${E(x)}"><i class="fa-solid fa-trash-can"></i></button></div>`).join(''):empty('user-plus','No profiles yet','Add a public username above.')}</div>
+    ${S.profiles.length?'<button class="btn s" id="ra" style="margin-bottom:10px"><i class="fa-solid fa-trash-can"></i>Remove all</button>':''}<div class="pl">${S.profiles.length?S.profiles.map(x=>`<div class="pi ${x===u?'on':''}"><button class="nm" data-s="${E(x)}">${av(x)}@${E(x)}</button><button class="x" data-r="${E(x)}" aria-label="Remove ${E(x)}"><i class="fa-solid fa-trash-can"></i></button></div>`).join(''):empty('user-plus','No profiles yet','Add a public username above.')}</div>
   </div><div>
   ${u&&S.profiles.includes(u)?`<div class="ph">${av(u,'l')}<div style="flex:1;min-width:150px"><h2>@${E(u)}</h2><small style="color:var(--mut)">${E(d.name||'Public profile')}</small></div>
     <div class="acts" style="margin:0"><button class="btn p s" id="da"><i class="fa-solid fa-download"></i>Avatar</button><button class="btn s" id="rf"><i class="fa-solid fa-rotate-right"></i>Refresh</button><button class="btn s" id="cp"><i class="fa-solid fa-link"></i>Copy link</button>${openIG(IG+u+'/')}</div></div><div id="posts"></div>`
@@ -390,6 +420,7 @@ function vProfiles(){
   </div></div>`;
   const add=()=>{const v=$('#np').value.replace('@','').trim().toLowerCase();if(!/^[a-z0-9._]{1,30}$/.test(v))return toast('Enter a valid username','triangle-exclamation');$('#np').value='';openProfile(v)};
   $('#add').onclick=add;$('#np').onkeydown=e=>{if(e.key==='Enter')add()};
+  const ra=$('#ra');if(ra)ra.onclick=()=>{S.profiles=[];S.active='';save();toast('All profiles removed','trash-can');render()};
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>openProfile(b.dataset.s));
   document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{const x=b.dataset.r;S.profiles=S.profiles.filter(p=>p!==x);if(S.active===x)S.active=S.profiles[0]||'';save();toast('Removed @'+x,'trash-can');render();if(S.active)loadPosts(S.active)});
   if(u&&S.profiles.includes(u)){
@@ -417,9 +448,10 @@ function vSettings(){
     <div class="set"><div><b>Autoplay videos</b><small>Muted, starts when a preview opens</small></div>${sw('autoplay')}</div>
     <div class="set"><div><b>Loop videos</b><small>Replay when finished</small></div>${sw('loop')}</div>
     <div class="set"><div><b>Connection route</b><small>Instagram blocks direct browser requests, so a public proxy is used</small></div><select id="px"><option value="auto">Automatic</option><option value="corsproxy">corsproxy.io</option><option value="allorigins">allorigins</option><option value="codetabs">codetabs</option><option value="thingproxy">thingproxy</option></select></div>
-    <div class="set"><div><b>Own proxy (recommended)</b><small>Free Cloudflare Worker URL ending in ?url=. Most reliable fix for blocks</small></div><input type="text" id="cu" placeholder="https://name.workers.dev/?url=" value="${E(s.custom||'')}" style="max-width:240px"></div>
+    <div class="set"><div><b>Resolver URL</b><small>Your Cloudflare Worker. Fetches and downloads for every device</small></div><input type="text" id="cu" placeholder="https://name.workers.dev" value="${E(s.custom||DEF.settings.custom)}" style="max-width:240px"></div>
     <div class="set"><div><b>File name prefix</b><small>Used for downloads</small></div><input type="text" id="pf" maxlength="20" value="${E(s.prefix)}"></div>
   </div>
+  ${bmCard()}
   <div class="acts" style="margin-top:16px"><button class="btn" id="ex"><i class="fa-solid fa-file-export"></i>Export data</button><button class="btn" id="rs"><i class="fa-solid fa-rotate-left"></i>Reset everything</button></div>
   <div class="note"><i class="fa-solid fa-circle-info"></i><span>InstaFetch 1.0 runs fully in your browser. No login, no server, no tracking. Requests go through a third-party proxy, so availability depends on that service and on Instagram.</span></div>`;
   $('#px').value=s.proxy;
@@ -431,7 +463,7 @@ function vSettings(){
   $('#ex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='instafetch-data.json';a.click();toast('Exported','file-export')};
   $('#rs').onclick=()=>{if(confirm('Delete saved profiles, history and settings?')){localStorage.removeItem(KEY);S=JSON.parse(JSON.stringify(DEF));toast('Reset done','rotate-left');render()}};
 }
-setView('fetch');
+setView('fetch');loadHash();
 </script>
 </body>
 </html>
