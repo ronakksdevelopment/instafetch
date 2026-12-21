@@ -169,6 +169,19 @@ h1{font-size:24px}.sub{margin-bottom:14px}
 .modal{padding:10px}
 .nav{font-size:11px}
 }
+
+.pcol{min-width:0;display:flex;flex-direction:column;background:#0c0e1c}
+.ctrl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px;background:var(--sf);border-top:1px solid var(--ln)}
+.ctrl select{background:var(--sf2);padding:7px 8px;border-radius:10px;font-weight:700;font-size:14px}
+.btn.on{background:var(--ac);color:#fff}
+.hint{color:var(--mut);font-size:13px}
+.stage.emb{background:var(--sf);max-height:none;display:block}
+.stage.emb iframe{width:100%;height:min(680px,80vh);border:0;display:block;background:#fff}
+.stage video{background:#000}
+.tbtn{width:38px;height:38px;border-radius:12px;background:var(--sf2);display:grid;place-items:center;flex:none;transition:transform .15s}
+.tbtn:active{transform:scale(.9)}
+.ver{display:flex;align-items:center;justify-content:space-between}
+.mtop .tbtn{margin-left:auto}
 </style>
 </head>
 <body>
@@ -180,10 +193,10 @@ h1{font-size:24px}.sub{margin-bottom:14px}
 <button class="nav" data-v="profiles"><i class="fa-solid fa-user-group"></i>Profiles</button>
 <button class="nav" data-v="history"><i class="fa-solid fa-clock-rotate-left"></i>History</button>
 <button class="nav" data-v="settings"><i class="fa-solid fa-sliders"></i>Settings</button>
-<div class="ver">Version 1.0</div>
+<div class="ver"><span>Version 1.0</span><button class="tbtn" data-t aria-label="Switch theme"><i class="fa-solid fa-circle-half-stroke"></i></button></div>
 </aside>
 <main>
-<div class="mtop"><span class="logo"><i class="fa-solid fa-cloud-arrow-down"></i></span>InstaFetch<small>Quick access</small></div>
+<div class="mtop"><span class="logo"><i class="fa-solid fa-cloud-arrow-down"></i></span>InstaFetch<button class="tbtn" data-t aria-label="Switch theme"><i class="fa-solid fa-circle-half-stroke"></i></button></div>
 <div id="view"></div>
 </main>
 </div>
@@ -192,7 +205,7 @@ h1{font-size:24px}.sub{margin-bottom:14px}
 const $=s=>document.querySelector(s);
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='instafetch:v1';
-const DEF={profiles:[],active:'',history:[],settings:{theme:'light',autoplay:true,loop:false,auto:true,autodl:false,proxy:'auto',custom:'https://instafetch-proxy.ronakksdevelopment.workers.dev',prefix:'instafetch'}};
+const DEF={profiles:[],active:'',history:[],settings:{theme:'auto',autoplay:true,loop:false,auto:true,autodl:false,proxy:'auto',custom:'https://instafetch-proxy.ronakksdevelopment.workers.dev',prefix:'instafetch'}};
 let S;try{const o=JSON.parse(localStorage[KEY]);S={...DEF,...o,settings:{...DEF.settings,...o.settings}}}catch{S=JSON.parse(JSON.stringify(DEF))}
 const save=()=>{try{localStorage[KEY]=JSON.stringify(S)}catch{}};
 const P={},st={view:'fetch',cur:null,idx:0,val:''};
@@ -316,10 +329,11 @@ function loadHash(){
 }
 
 /* views */
+function applyTheme(){const t=S.settings.theme,d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';const m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#12152A':'#E4285F'}
 function setView(v){st.view=v;document.querySelectorAll('.nav').forEach(n=>n.classList.toggle('on',n.dataset.v===v));render();scrollTo({top:0})}
 document.querySelectorAll('.nav').forEach(n=>n.onclick=()=>setView(n.dataset.v));
 function render(){
-  document.documentElement.dataset.theme=S.settings.theme;
+  applyTheme();
   ({fetch:vFetch,profiles:vProfiles,history:vHistory,settings:vSettings})[st.view]();
 }
 function vFetch(){
@@ -339,7 +353,7 @@ function vFetch(){
   <div class="note"><i class="fa-solid fa-shield-halved"></i><span>Works with public content only. Private accounts, login walls and most stories cannot be fetched. Save only content you have the right to keep.</span></div>`;
   const q=$('#q'),det=()=>{st.val=q.value;const p=parse(q.value);$('#clr').style.display=q.value?'':'none';
     $('#det').innerHTML='Type: <b>'+(q.value?(p?{profile:'Profile',post:'Post or reel',story:'Story',direct:'Direct media'}[p.t]:'Not recognized'):'waiting')+'</b>'};
-  q.oninput=det;det();
+  q.oninput=()=>{det();clearTimeout(st.tm);const p=parse(q.value);if(p&&p.t!=='profile'&&/instagram\.com/.test(q.value))st.tm=setTimeout(()=>run(q.value),700)};det();
   q.onkeydown=e=>{if(e.key==='Enter')run(q.value)};
   $('#go').onclick=()=>run(q.value);
   q.onpaste=()=>setTimeout(()=>{if(parse(q.value)){det();run(q.value)}},0);
@@ -389,15 +403,20 @@ async function run(v){
 }
 function showCur(){
   const r=st.cur,it=r.items[st.idx],out=$('#out');if(!out)return;
-  const hasV=!!it.video;
+  const hasV=!!it.video,can=!!r.code;
   out.innerHTML=`<div class="card res">
-  <div class="stage">${hasV?`<video id="vid" src="${E(it.video)}" ${it.thumb?`poster="${E(it.thumb)}"`:''} preload="metadata" playsinline ${S.settings.loop?'loop':''}></video><button class="play" id="pb" aria-label="Play video"><i class="fa-solid fa-play"></i></button>`:`<img src="${E(it.img)}" alt="Preview">`}</div>
+  <div class="pcol">
+    <div class="stage" id="stage">${hasV?`<video id="vid" src="${E(it.video)}" ${it.thumb?`poster="${E(it.thumb)}"`:''} preload="metadata" controls playsinline webkit-playsinline ${S.settings.loop?'loop':''}></video><button class="play" id="pb" aria-label="Play video"><i class="fa-solid fa-play"></i></button>`:`<img src="${E(it.img)}" alt="Preview">`}</div>
+    ${hasV?`<div class="ctrl"><button class="btn s" id="cpp" aria-label="Play or pause"><i class="fa-solid fa-play"></i></button><button class="btn s" id="cmu" aria-label="Mute"><i class="fa-solid fa-volume-high"></i></button><select id="csp" aria-label="Speed">${[.5,.75,1,1.25,1.5,2].map(x=>`<option value="${x}"${x===1?' selected':''}>${x}x</option>`).join('')}</select><button class="btn s" id="clp" aria-label="Loop"><i class="fa-solid fa-repeat"></i></button>${document.pictureInPictureEnabled?'<button class="btn s" id="cpi" aria-label="Picture in picture"><i class="fa-solid fa-clone"></i></button>':''}<button class="btn s" id="cfs" aria-label="Full screen"><i class="fa-solid fa-expand"></i></button></div>`:''}
+  </div>
   <div class="info">
     <div class="who">${r.user?av(r.user)+'@'+E(r.user):'<i class="fa-solid fa-photo-film"></i>Media'}<span class="badge">${E(r.kind)}${r.items.length>1?' - '+r.items.length+' items':''}</span></div>
     ${r.caption?`<div class="cap">${E(r.caption)}</div>`:''}
+    ${!hasV&&can?'<span class="hint">Video post? Open the Instagram player to watch it here.</span>':''}
     ${r.items.length>1?`<div class="strip">${r.items.map((x,i)=>`<button class="th ${i===st.idx?'on':''}" data-i="${i}" aria-label="Item ${i+1}">${x.thumb?`<img src="${E(x.thumb)}" alt="">`:''}${x.video?'<i class="fa-solid fa-play"></i>':''}</button>`).join('')}</div>`:''}
     <div class="acts">
       <button class="btn p" id="d1"><i class="fa-solid fa-download"></i>Download</button>
+      ${can?`<button class="btn" id="pe"><i class="fa-solid fa-circle-play"></i>Instagram player</button>`:''}
       ${r.items.length>1?`<button class="btn d" id="dall"><i class="fa-solid fa-layer-group"></i>Download all</button>`:''}
       <button class="btn" id="vw"><i class="fa-solid fa-expand"></i>View</button>
       <button class="btn" id="cl"><i class="fa-solid fa-link"></i>Copy link</button>
@@ -406,10 +425,26 @@ function showCur(){
     </div></div></div>`;
   const v=$('#vid'),pb=$('#pb');
   if(v){
-    const go=()=>{v.controls=true;v.play().catch(()=>toast('Video could not play. Try Download or View.','triangle-exclamation'));pb.style.display='none'};
-    pb.onclick=go;v.onended=()=>pb.style.display='';v.onerror=()=>{pb.style.display='';toast('Video blocked by source. Use Download.','triangle-exclamation')};
-    if(S.settings.autoplay){v.muted=true;go()}
+    const ic=(id,c)=>{const e=$(id);if(e&&e.firstElementChild)e.firstElementChild.className='fa-solid fa-'+c};
+    const sync=()=>{ic('#cpp',v.paused?'play':'pause');ic('#cmu',v.muted||v.volume===0?'volume-xmark':'volume-high');$('#clp').classList.toggle('on',v.loop)};
+    v.onplay=()=>{pb.style.display='none';sync()};v.onpause=sync;v.onvolumechange=sync;v.onended=()=>{pb.style.display='';sync()};
+    pb.onclick=()=>v.play().catch(()=>toast('Use the player controls to play','circle-info'));
+    v.onerror=()=>{
+      if(!v.dataset.fb){v.dataset.fb='1';v.src=base()+'/?stream='+encodeURIComponent(it.video);v.load();if(S.settings.autoplay){v.muted=true;v.play().catch(()=>{})}}
+      else{pb.style.display='none';toast('Video could not load. Try the Instagram player.','triangle-exclamation')}
+    };
+    $('#cpp').onclick=()=>v.paused?v.play().catch(()=>{}):v.pause();
+    $('#cmu').onclick=()=>{v.muted=!v.muted};
+    $('#csp').onchange=e=>{v.playbackRate=+e.target.value};
+    $('#clp').onclick=()=>{v.loop=!v.loop;sync()};
+    const pi=$('#cpi');if(pi)pi.onclick=()=>document.pictureInPictureElement?document.exitPictureInPicture():v.requestPictureInPicture().catch(()=>{});
+    $('#cfs').onclick=()=>{const f=v.requestFullscreen||v.webkitRequestFullscreen;if(f)f.call(v);else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen()};
+    sync();
+    if(S.settings.autoplay){v.muted=true;v.play().catch(()=>{})}
   }
+  const emb=()=>{const sg=$('#stage');sg.classList.add('emb');sg.innerHTML=`<iframe src="https://www.instagram.com/p/${E(r.code)}/embed/" title="Instagram player" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;const c=document.querySelector('.ctrl');if(c)c.remove()};
+  const pe=$('#pe');if(pe)pe.onclick=emb;
+  if(!hasV&&can&&r.kind==='Reel')emb();
   document.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{st.idx=+b.dataset.i;showCur()});
   $('#d1').onclick=e=>dl(it.video||it.img,fname(it,r.code?r.code+(r.items.length>1?'_'+(st.idx+1):''):'',r.user),e.currentTarget);
   const da=$('#dall');if(da)da.onclick=async e=>{const b=e.currentTarget;b.disabled=true;for(let i=0;i<r.items.length;i++){await dl(r.items[i].video||r.items[i].img,fname(r.items[i],r.code+'_'+(i+1),r.user));await new Promise(s=>setTimeout(s,500))}b.disabled=false};
@@ -479,7 +514,7 @@ function vSettings(){
   const s=S.settings,sw=(k)=>`<button class="sw ${s[k]?'on':''}" data-k="${k}" role="switch" aria-checked="${!!s[k]}"></button>`;
   $('#view').innerHTML=`<h1>Settings</h1><p class="sub">Saved automatically on this device.</p>
   <div class="card">
-    <div class="set"><div><b>Dark theme</b><small>Easier on the eyes at night</small></div><button class="sw ${s.theme==='dark'?'on':''}" id="th" role="switch" aria-checked="${s.theme==='dark'}"></button></div>
+    <div class="set"><div><b>Theme</b><small>Follow your device or pick one</small></div><select id="th"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
     <div class="set"><div><b>Auto-fetch copied links</b><small>Fetches a copied Instagram link when you open or return to the app</small></div>${sw('auto')}</div>
     <div class="set"><div><b>Auto-download after fetch</b><small>May be blocked by your browser. Download button always works</small></div>${sw('autodl')}</div>
     <div class="set"><div><b>Autoplay videos</b><small>Muted, starts when a preview opens</small></div>${sw('autoplay')}</div>
@@ -492,7 +527,7 @@ function vSettings(){
   <div class="acts" style="margin-top:16px"><button class="btn" id="ex"><i class="fa-solid fa-file-export"></i>Export data</button><button class="btn" id="rs"><i class="fa-solid fa-rotate-left"></i>Reset everything</button></div>
   <div class="note"><i class="fa-solid fa-circle-info"></i><span>InstaFetch 1.0 runs fully in your browser. No login, no server, no tracking. Requests go through a third-party proxy, so availability depends on that service and on Instagram.</span></div>`;
   $('#px').value=s.proxy;
-  $('#th').onclick=()=>{s.theme=s.theme==='dark'?'light':'dark';save();render()};
+  $('#th').value=s.theme;$('#th').onchange=e=>{s.theme=e.target.value;save();applyTheme()};
   document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{s[b.dataset.k]=!s[b.dataset.k];save();render()});
   $('#px').onchange=e=>{s.proxy=e.target.value;save();toast('Route updated','route')};
   $('#cu').oninput=e=>{s.custom=e.target.value.trim();save()};
@@ -530,6 +565,8 @@ async function peek(){
     if(p&&p.t!=='profile'&&/instagram\.com|cdninstagram|fbcdn/.test(t)&&t!==st.last&&t!==st.val){st.last=t;const q=$('#q');if(q){q.value=t;st.val=t}run(t)}
   }catch{}
 }
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.settings.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';save();applyTheme();if(st.view==='settings')render()});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
 addEventListener('focus',peek);
 document.addEventListener('visibilitychange',peek);
 (function(){
